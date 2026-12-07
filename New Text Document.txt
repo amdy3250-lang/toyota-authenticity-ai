@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toyota Authenticity Checker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white font-sans min-h-screen flex flex-col items-center py-10">
+
+    <!-- هدر و انتخاب زبان -->
+    <div class="w-full max-w-3xl flex justify-between items-center mb-10 px-4">
+        <h1 class="text-3xl font-bold text-red-600" id="title">Toyota Authenticity AI</h1>
+        <select id="language" class="bg-gray-800 border border-gray-600 text-white px-4 py-2 rounded-lg outline-none">
+            <option value="en">English 🇺🇸</option>
+            <option value="fa">فارسی 🇮🇷</option>
+            <option value="ar">العربية 🇸🇦</option>
+        </select>
+    </div>
+
+    <!-- کارت اصلی -->
+    <div class="bg-gray-800 p-8 rounded-2xl shadow-2xl w-full max-w-xl border border-gray-700">
+        
+        <div class="mb-6">
+            <label class="block mb-2 text-sm font-medium" id="label_part_number">Part Number</label>
+            <input type="text" id="partNumber" placeholder="e.g. 04152-YZZA1" class="w-full bg-gray-900 border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:border-red-500 transition">
+        </div>
+
+        <div class="mb-6">
+            <label class="block mb-2 text-sm font-medium" id="label_upload">Upload Image</label>
+            <input type="file" id="imageFile" accept="image/*" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-red-600 file:text-white hover:file:bg-red-700 transition">
+        </div>
+
+        <button onclick="verifyPart()" id="btn_verify" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg transition duration-300 shadow-lg">
+            Verify Authenticity
+        </button>
+
+        <!-- بخش نمایش نتیجه -->
+        <div id="resultBox" class="mt-6 hidden p-4 rounded-lg text-center font-bold text-lg"></div>
+    </div>
+
+    <script>
+        // دیکشنری ترجمه‌ها
+        const translations = {
+            en: { title: "Toyota Authenticity AI", label_part_number: "Part Number", label_upload: "Upload Image", btn_verify: "Verify Authenticity", authentic: "Authentic ✅", fake: "Suspicious / Counterfeit ❌", loading: "Analyzing Image...", error: "Error: Part not found or invalid image." },
+            fa: { title: "هوش مصنوعی اصالت تویوتا", label_part_number: "شماره قطعه", label_upload: "آپلود تصویر", btn_verify: "بررسی اصالت", authentic: "اصیل ✅", fake: "مشکوک / تقلبی ❌", loading: "در حال تحلیل تصویر...", error: "خطا: قطعه یافت نشد یا تصویر نامعتبر است." },
+            ar: { title: "الذكاء الاصطناعي لأصالة تويوتا", label_part_number: "رقم القطعة", label_upload: "تحميل صورة", btn_verify: "التحقق من الأصالة", authentic: "أصلي ✅", fake: "مشبوه / مزيف ❌", loading: "جاري تحليل الصورة...", error: "خطأ: القطعة غير موجودة أو الصورة غير صالحة." }
+        };
+
+        let currentLang = 'en';
+
+        // تغییر زبان
+        document.getElementById('language').addEventListener('change', (e) => {
+            currentLang = e.target.value;
+            const t = translations[currentLang];
+            document.getElementById('title').innerText = t.title;
+            document.getElementById('label_part_number').innerText = t.label_part_number;
+            document.getElementById('label_upload').innerText = t.label_upload;
+            document.getElementById('btn_verify').innerText = t.btn_verify;
+            
+            // تنظیم جهت متن برای فارسی و عربی
+            if (currentLang === 'fa' || currentLang === 'ar') {
+                document.body.dir = 'rtl';
+            } else {
+                document.body.dir = 'ltr';
+            }
+        });
+
+        // تابع اصلی بررسی اصالت
+        async function verifyPart() {
+            const partNumber = document.getElementById('partNumber').value;
+            const fileInput = document.getElementById('imageFile');
+            const resultBox = document.getElementById('resultBox');
+            const t = translations[currentLang];
+
+            if (!partNumber || fileInput.files.length === 0) {
+                resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200";
+                resultBox.innerText = t.error;
+                resultBox.classList.remove('hidden');
+                return;
+            }
+
+            // نمایش حالت لودینگ
+            resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-gray-700 text-gray-300";
+            resultBox.innerText = t.loading;
+            resultBox.classList.remove('hidden');
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            try {
+                // ارسال درخواست به API
+                const response = await fetch(`http://127.0.0.1:8000/verify/${partNumber}`, {
+                    method: "POST",
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    if (data.status.includes("Authentic")) {
+                        resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-green-900 text-green-200 border border-green-500";
+                        resultBox.innerText = `${t.authentic} (${data.similarity_score})`;
+                    } else {
+                        resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200 border border-red-500";
+                        resultBox.innerText = `${t.fake} (${data.similarity_score})`;
+                    }
+                } else {
+                    throw new Error(data.detail);
+                }
+            } catch (error) {
+                resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200";
+                resultBox.innerText = t.error;
+            }
+        }
+    </script>
+</body>
+</html>
