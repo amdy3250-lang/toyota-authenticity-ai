@@ -91,7 +91,7 @@ async def serve_ui():
         return HTMLResponse(content=f.read())
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=10000)
+    uvicorn.run(app, host="0.0.0.0", port=3000)
 
 @app.get("/parts", response_model=list[PartOut])
 def list_parts():
