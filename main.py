@@ -14,7 +14,8 @@ import torchvision.transforms as transforms
 import pytesseract
 
 # تنظیم مسیر نصب Tesseract
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+if os.name == 'nt':
+    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 # 1. ساخت اپلیکیشن (اول از همه!)
 app = FastAPI(
