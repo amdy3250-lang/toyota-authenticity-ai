@@ -25,8 +25,6 @@ scipy==1.18.1
 setuptools==84.2.1
 starlette==1.10.0
 sympy==1.14.0
-torch==2.15.0
-torchvision==0.29.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.55.0

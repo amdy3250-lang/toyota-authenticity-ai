@@ -32,10 +32,24 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 DB_PATH = "toyota_parts_registry.db"
 
 # 3. آماده‌سازی مدل هوش مصنوعی
-weights = models.ResNet18_Weights.DEFAULT
-model = models.resnet18(weights=weights)
-model.fc = torch.nn.Identity()
-model.eval()
+# --- AI Model (Lazy Loading) ---
+model = None
+
+def get_embedding(image_bytes):
+    global model
+    if model is None:
+        print("Loading AI Model into memory...")
+        weights = models.ResNet18_Weights.DEFAULT
+        model = models.resnet18(weights=weights)
+        model.fc = torch.nn.Identity()
+        model.eval()
+        print("AI Model loaded successfully!")
+        
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    img_tensor = preprocess(image).unsqueeze(0)
+    with torch.no_grad():
+        embedding = model(img_tensor).squeeze().tolist()
+    return embedding
 
 preprocess = transforms.Compose([
     transforms.Resize(256),
