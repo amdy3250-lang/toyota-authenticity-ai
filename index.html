@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Toyota Authenticity AI</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- تنظیمات PWA -->
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#dc2626">
 </head>
 <body class="bg-gray-900 text-white font-sans min-h-screen flex flex-col items-center py-10">
 
@@ -33,7 +36,6 @@
                 <label class="block mb-2 text-sm font-medium" id="label_part_number_verify">Part Number</label>
                 <div class="flex gap-2">
                     <input type="text" id="verifyPartNumber" placeholder="e.g. 04152-YZZA1" class="w-full bg-gray-900 border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:border-red-500 transition">
-                    <!-- 🔥 دکمه OCR اینجاست 🔥 -->
                     <button onclick="autoDetectText()" id="btn_ocr" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 rounded-lg transition shadow-lg text-sm whitespace-nowrap">Auto-Detect</button>
                 </div>
             </div>
@@ -42,6 +44,10 @@
                 <input type="file" id="verifyImageFile" accept="image/*" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-red-600 file:text-white hover:file:bg-red-700 transition">
             </div>
             <button onclick="verifyPart()" id="btn_verify" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg transition duration-300 shadow-lg">Verify Authenticity</button>
+            
+            <!-- دکمه جدید One-Click Auto Verify -->
+            <button onclick="autoVerify()" id="btn_auto_verify" class="w-full mt-4 bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-lg transition duration-300 shadow-lg">✨ One-Click Auto Verify</button>
+
             <div id="verifyResultBox" class="mt-6 hidden p-4 rounded-lg text-center font-bold text-lg"></div>
         </div>
 
@@ -78,21 +84,21 @@
         const translations = {
             en: { 
                 title: "Toyota Authenticity AI", tab_verify: "Verify Part", tab_register: "Register New Part",
-                label_part_number_verify: "Part Number", label_upload_verify: "Upload Image to Verify", btn_verify: "Verify Authenticity", btn_ocr: "Auto-Detect",
+                label_part_number_verify: "Part Number", label_upload_verify: "Upload Image to Verify", btn_verify: "Verify Authenticity", btn_ocr: "Auto-Detect", btn_auto_verify: "✨ One-Click Auto Verify",
                 label_part_number_reg: "Part Number", label_part_name: "Part Name", label_category: "Category", label_region: "Region", label_upload_reg: "Upload Authentic Image", btn_register: "Register Part",
-                loading: "Processing...", authentic: "Authentic ✅", fake: "Counterfeit ❌", error: "Error occurred.", success_reg: "Part Registered Successfully! ✅", error_reg: "Failed to register part.", ocr_loading: "Reading text...", ocr_error: "Could not detect text."
+                loading: "Processing...", authentic: "Authentic ✅", fake: "Counterfeit ❌", error: "Error occurred.", success_reg: "Part Registered Successfully! ✅", error_reg: "Failed to register part.", ocr_loading: "Reading text...", ocr_error: "Could not detect text.", auto_loading: "✨ AI is scanning and verifying..."
             },
             fa: { 
                 title: "هوش مصنوعی اصالت تویوتا", tab_verify: "بررسی اصالت", tab_register: "ثبت قطعه جدید",
-                label_part_number_verify: "شماره قطعه", label_upload_verify: "آپلود تصویر برای بررسی", btn_verify: "بررسی اصالت", btn_ocr: "تشخیص خودکار",
+                label_part_number_verify: "شماره قطعه", label_upload_verify: "آپلود تصویر برای بررسی", btn_verify: "بررسی اصالت", btn_ocr: "تشخیص خودکار", btn_auto_verify: "✨ بررسی خودکار با یک کلیک",
                 label_part_number_reg: "شماره قطعه", label_part_name: "نام قطعه", label_category: "دسته‌بندی", label_region: "منطقه", label_upload_reg: "آپلود تصویر اصلی قطعه", btn_register: "ثبت قطعه",
-                loading: "در حال پردازش...", authentic: "اصیل ✅", fake: "تقلبی ❌", error: "خطا رخ داد.", success_reg: "قطعه با موفقیت ثبت شد! ✅", error_reg: "خطا در ثبت قطعه.", ocr_loading: "در حال خواندن متن...", ocr_error: "متنی تشخیص داده نشد."
+                loading: "در حال پردازش...", authentic: "اصیل ✅", fake: "تقلبی ❌", error: "خطا رخ داد.", success_reg: "قطعه با موفقیت ثبت شد! ✅", error_reg: "خطا در ثبت قطعه.", ocr_loading: "در حال خواندن متن...", ocr_error: "متنی تشخیص داده نشد.", auto_loading: "✨ هوش مصنوعی در حال اسکن و بررسی است..."
             },
             ar: { 
                 title: "الذكاء الاصطناعي لأصالة تويوتا", tab_verify: "التحقق من القطعة", tab_register: "تسجيل قطعة جديدة",
-                label_part_number_verify: "رقم القطعة", label_upload_verify: "تحميل صورة للتحقق", btn_verify: "التحقق من الأصالة", btn_ocr: "كشف تلقائي",
+                label_part_number_verify: "رقم القطعة", label_upload_verify: "تحميل صورة للتحقق", btn_verify: "التحقق من الأصالة", btn_ocr: "كشف تلقائي", btn_auto_verify: "✨ تحقق تلقائي بنقرة واحدة",
                 label_part_number_reg: "رقم القطعة", label_part_name: "اسم القطعة", label_category: "الفئة", label_region: "المنطقة", label_upload_reg: "تحميل صورة القطعة الأصلية", btn_register: "تسجيل القطعة",
-                loading: "جاري المعالجة...", authentic: "أصلي ✅", fake: "مزيف ❌", error: "حدث خطأ.", success_reg: "تم تسجيل القطعة بنجاح! ✅", error_reg: "فشل تسجيل القطعة.", ocr_loading: "جاري قراءة النص...", ocr_error: "لم يتم اكتشاف نص."
+                loading: "جاري المعالجة...", authentic: "أصلي ✅", fake: "مزيف ❌", error: "حدث خطأ.", success_reg: "تم تسجيل القطعة بنجاح! ✅", error_reg: "فشل تسجيل القطعة.", ocr_loading: "جاري قراءة النص...", ocr_error: "لم يتم اكتشاف نص.", auto_loading: "✨ الذكاء الاصطناعي يفحص ويتحقق..."
             }
         };
 
@@ -110,6 +116,7 @@
             document.getElementById('label_upload_verify').innerText = t.label_upload_verify;
             document.getElementById('btn_verify').innerText = t.btn_verify;
             document.getElementById('btn_ocr').innerText = t.btn_ocr;
+            document.getElementById('btn_auto_verify').innerText = t.btn_auto_verify;
             
             document.getElementById('label_part_number_reg').innerText = t.label_part_number_reg;
             document.getElementById('label_part_name').innerText = t.label_part_name;
@@ -161,7 +168,7 @@
             formData.append("file", fileInput.files[0]);
 
             try {
-                const response = await fetch(`http://127.0.0.1:8000/extract-text`, {
+                const response = await fetch(`/extract-text`, {
                     method: "POST",
                     body: formData
                 });
@@ -203,7 +210,7 @@
             formData.append("file", fileInput.files[0]);
 
             try {
-                const response = await fetch(`http://127.0.0.1:8000/verify/${partNumber}`, {
+                const response = await fetch(`/verify/${partNumber}`, {
                     method: "POST",
                     body: formData
                 });
@@ -216,6 +223,53 @@
                     } else {
                         resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200 border border-red-500";
                         resultBox.innerText = `${t.fake} (${data.similarity_score})`;
+                    }
+                } else { 
+                    throw new Error(data.detail || t.error); 
+                }
+            } catch (error) {
+                resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200";
+                resultBox.innerText = error.message;
+            }
+        }
+
+        // تابع جدید: بررسی خودکار با یک کلیک (OCR + AI)
+        async function autoVerify() {
+            const fileInput = document.getElementById('verifyImageFile');
+            const resultBox = document.getElementById('verifyResultBox');
+            const t = translations[currentLang];
+
+            if (fileInput.files.length === 0) {
+                resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200";
+                resultBox.innerText = t.error;
+                resultBox.classList.remove('hidden');
+                return;
+            }
+
+            resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-purple-900 text-purple-200";
+            resultBox.innerText = t.auto_loading;
+            resultBox.classList.remove('hidden');
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            try {
+                const response = await fetch(`/auto-verify`, {
+                    method: "POST",
+                    body: formData
+                });
+                const data = await response.json();
+
+                if (response.ok) {
+                    if (data.status.includes("Authentic")) {
+                        resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-green-900 text-green-200 border border-green-500";
+                        resultBox.innerText = `[${data.part_number}] ${t.authentic} (${data.similarity_score})`;
+                    } else if (data.status === "not_found" || data.status === "no_image") {
+                        resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-yellow-900 text-yellow-200 border border-yellow-500";
+                        resultBox.innerText = data.message;
+                    } else {
+                        resultBox.className = "mt-6 p-4 rounded-lg text-center font-bold text-lg bg-red-900 text-red-200 border border-red-500";
+                        resultBox.innerText = `[${data.part_number}] ${t.fake} (${data.similarity_score})`;
                     }
                 } else { 
                     throw new Error(data.detail || t.error); 
@@ -254,7 +308,7 @@
             formData.append("file", fileInput.files[0]);
 
             try {
-                const response = await fetch(`http://127.0.0.1:8000/register`, {
+                const response = await fetch(`/register`, {
                     method: "POST",
                     body: formData
                 });

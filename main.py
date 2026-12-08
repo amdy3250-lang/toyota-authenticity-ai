@@ -6,6 +6,7 @@ import sqlite3
 import io
 import json
 import os
+import re
 import numpy as np
 from PIL import Image
 import torch
@@ -18,8 +19,8 @@ if os.name == 'nt':
 
 app = FastAPI(
     title="Toyota Parts Registry & Authenticator (DINOv2 Powered)",
-    description="State-of-the-Art AI for Toyota parts authenticity.",
-    version="1.0.0"
+    description="State-of-the-Art AI for Toyota parts authenticity with One-Click Auto-Verify.",
+    version="1.2.0"
 )
 
 if not os.path.exists("static"):
@@ -164,7 +165,6 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
         original_embedding = json.loads(original_fingerprint_json)
         similarity = cosine_similarity(new_embedding, original_embedding)
         
-        # آستانه را کمی نرم‌تر کردیم چون DINOv2 بسیار دقیق‌تر است
         is_authentic = similarity >= 0.80 
 
         return {
@@ -175,3 +175,52 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error: {str(e)}")
+
+# 🔥 Endpoint جدید: تشخیص و بررسی خودکار با یک کلیک 🔥
+@app.post("/auto-verify")
+async def auto_verify(file: UploadFile = File(...)):
+    try:
+        contents = await file.read()
+        
+        # 1. خواندن متن با OCR
+        image = Image.open(io.BytesIO(contents))
+        extracted_text = pytesseract.image_to_string(image, lang='eng')
+        
+        # 2. پیدا کردن شماره قطعه با Regex
+        match = re.search(r'[A-Z0-9-]{5,}', extracted_text.upper())
+        if not match:
+            raise HTTPException(status_code=400, detail="Could not detect a valid part number in the image.")
+        
+        part_number = match.group(0)
+        
+        # 3. بررسی اصالت با AI (DINOv2)
+        new_embedding = get_embedding(contents)
+        
+        conn = get_db()
+        row = conn.execute("SELECT fingerprint, part_name FROM parts WHERE part_number_current = ?", (part_number,)).fetchone()
+        conn.close()
+
+        if not row:
+            return {"status": "not_found", "part_number": part_number, "message": "Part number detected but not found in database."}
+        
+        if not row["fingerprint"]:
+            return {"status": "no_image", "part_number": part_number, "message": "Part found but has no reference image."}
+
+        original_embedding = json.loads(row["fingerprint"])
+        similarity = cosine_similarity(new_embedding, original_embedding)
+        is_authentic = similarity >= 0.80 
+
+        return {
+            "part_number": part_number,
+            "part_name": row["part_name"],
+            "status": "Authentic ✅" if is_authentic else "Suspicious / Counterfeit ❌",
+            "similarity_score": f"{round(similarity * 100, 2)}%"
+        }
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Auto-Verify Error: {str(e)}")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=3000)
