@@ -87,11 +87,14 @@ def get_db():
 # 5. Endpoint ها
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui():
-    with open("index.html", "r", encoding="utf-8") as f:
-        return HTMLResponse(content=f.read())
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=3000)
+    try:
+        # پیدا کردن مسیر دقیق فایل بدون توجه به پوشه اجرا
+        file_path = os.path.join(os.path.dirname(__file__), "index.html")
+        with open(file_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    except Exception as e:
+        # اگر فایل پیدا نشد، خود خطا رو نشون بده تا بفهمیم چرا
+        return HTMLResponse(content=f"<h1>Server Error</h1><p>Details: {str(e)}</p>", status_code=500)
 
 @app.get("/parts", response_model=list[PartOut])
 def list_parts():
