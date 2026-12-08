@@ -9,60 +9,46 @@ import os
 import numpy as np
 from PIL import Image
 import torch
-import torchvision.models as models
-import torchvision.transforms as transforms
+from transformers import AutoImageProcessor, AutoModel
 import pytesseract
 
-# تنظیم مسیر نصب Tesseract
+# تنظیم مسیر Tesseract برای ویندوز
 if os.name == 'nt':
     pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
-# 1. ساخت اپلیکیشن (اول از همه!)
 app = FastAPI(
-    title="Toyota Parts Registry & Authenticator API",
-    description="AI-powered system for Toyota parts authenticity and registry.",
-    version="0.7.0"
+    title="Toyota Parts Registry & Authenticator (DINOv2 Powered)",
+    description="State-of-the-Art AI for Toyota parts authenticity.",
+    version="1.0.0"
 )
 
-# 2. تنظیمات فایل‌های استاتیک
 if not os.path.exists("static"):
     os.makedirs("static")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 DB_PATH = "toyota_parts_registry.db"
 
-# 3. آماده‌سازی مدل هوش مصنوعی
-# --- AI Model (Lazy Loading) ---
+# --- تنظیمات مدل DINOv2 (Lazy Loading) ---
+processor = None
 model = None
 
 def get_embedding(image_bytes):
-    global model
+    global processor, model
+    # لود کردن مدل در اولین درخواست
     if model is None:
-        print("Loading AI Model into memory...")
-        weights = models.ResNet18_Weights.DEFAULT
-        model = models.resnet18(weights=weights)
-        model.fc = torch.nn.Identity()
+        print("Loading DINOv2 Model (This may take a moment on first run)...")
+        processor = AutoImageProcessor.from_pretrained('facebook/dinov2-small')
+        model = AutoModel.from_pretrained('facebook/dinov2-small')
         model.eval()
-        print("AI Model loaded successfully!")
+        print("DINOv2 Model loaded successfully!")
         
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    img_tensor = preprocess(image).unsqueeze(0)
+    inputs = processor(images=image, return_tensors="pt")
+    
     with torch.no_grad():
-        embedding = model(img_tensor).squeeze().tolist()
-    return embedding
-
-preprocess = transforms.Compose([
-    transforms.Resize(256),
-    transforms.CenterCrop(224),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-])
-
-def get_embedding(image_bytes):
-    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    img_tensor = preprocess(image).unsqueeze(0)
-    with torch.no_grad():
-        embedding = model(img_tensor).squeeze().tolist()
+        outputs = model(**inputs)
+        # استخراج بردار ویژگی از توکن CLS (بردار ۳۸۴ بعدی برای نسخه small)
+        embedding = outputs.last_hidden_state[:, 0, :].squeeze().tolist()
     return embedding
 
 def cosine_similarity(v1, v2):
@@ -70,7 +56,7 @@ def cosine_similarity(v1, v2):
     v2 = np.array(v2)
     return np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))
 
-# 4. مدل‌های داده
+# --- مدل‌های داده ---
 class PartOut(BaseModel):
     id: int
     part_number_current: str
@@ -84,16 +70,14 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
-# 5. Endpoint ها
+# --- Endpoints ---
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui():
     try:
-        # پیدا کردن مسیر دقیق فایل بدون توجه به پوشه اجرا
         file_path = os.path.join(os.path.dirname(__file__), "index.html")
         with open(file_path, "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read())
     except Exception as e:
-        # اگر فایل پیدا نشد، خود خطا رو نشون بده تا بفهمیم چرا
         return HTMLResponse(content=f"<h1>Server Error</h1><p>Details: {str(e)}</p>", status_code=500)
 
 @app.get("/parts", response_model=list[PartOut])
@@ -127,7 +111,6 @@ async def register_part(
 
         conn = get_db()
         try:
-            # جادوی دیتابیس: اگر شماره وجود داشت، فقط عکس و اطلاعاتش رو آپدیت کن!
             conn.execute(
                 """
                 INSERT INTO parts (part_number_current, part_name, category, region, fingerprint) 
@@ -147,11 +130,8 @@ async def register_part(
             conn.close()
             
         return {"status": "success", "message": "Part registered/updated successfully!"}
-    except HTTPException as he:
-        raise he
     except Exception as e:
-        print(f"--- REGISTER ERROR --- {e}")
-        raise HTTPException(status_code=500, detail=f"Server Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/extract-text")
 async def extract_text(file: UploadFile = File(...)):
@@ -184,7 +164,8 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
         original_embedding = json.loads(original_fingerprint_json)
         similarity = cosine_similarity(new_embedding, original_embedding)
         
-        is_authentic = similarity >= 0.85 
+        # آستانه را کمی نرم‌تر کردیم چون DINOv2 بسیار دقیق‌تر است
+        is_authentic = similarity >= 0.80 
 
         return {
             "part_number": part_number,

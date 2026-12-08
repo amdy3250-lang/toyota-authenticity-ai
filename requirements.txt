@@ -4,3 +4,4 @@ pillow
 imagehash
 pytesseract
 python-multipart
+transformers
