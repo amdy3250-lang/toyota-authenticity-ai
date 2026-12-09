@@ -2,7 +2,8 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Query, Form
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import sqlite3
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import io
 import json
 import os
@@ -18,26 +19,26 @@ if os.name == 'nt':
     pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 app = FastAPI(
-    title="Toyota Parts Registry & Authenticator (DINOv2 Powered)",
-    description="State-of-the-Art AI for Toyota parts authenticity with One-Click Auto-Verify.",
-    version="1.2.0"
+    title="Toyota Parts Registry & Authenticator (PostgreSQL + DINOv2)",
+    description="State-of-the-Art AI with Persistent Cloud Database.",
+    version="2.0.0"
 )
 
 if not os.path.exists("static"):
     os.makedirs("static")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-DB_PATH = "toyota_parts_registry.db"
+# خواندن آدرس دیتابیس از محیط (Cloady)
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 
-# --- تنظیمات مدل DINOv2 (Lazy Loading) ---
+# --- تنظیمات مدل DINOv2 ---
 processor = None
 model = None
 
 def get_embedding(image_bytes):
     global processor, model
-    # لود کردن مدل در اولین درخواست
     if model is None:
-        print("Loading DINOv2 Model (This may take a moment on first run)...")
+        print("Loading DINOv2 Model...")
         processor = AutoImageProcessor.from_pretrained('facebook/dinov2-small')
         model = AutoModel.from_pretrained('facebook/dinov2-small')
         model.eval()
@@ -48,7 +49,6 @@ def get_embedding(image_bytes):
     
     with torch.no_grad():
         outputs = model(**inputs)
-        # استخراج بردار ویژگی از توکن CLS (بردار ۳۸۴ بعدی برای نسخه small)
         embedding = outputs.last_hidden_state[:, 0, :].squeeze().tolist()
     return embedding
 
@@ -56,6 +56,39 @@ def cosine_similarity(v1, v2):
     v1 = np.array(v1)
     v2 = np.array(v2)
     return np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))
+
+# --- توابع دیتابیس PostgreSQL ---
+def get_db():
+    if not DATABASE_URL:
+        raise Exception("DATABASE_URL is not set in environment variables.")
+    return psycopg2.connect(DATABASE_URL, sslmode='require')
+
+def init_db():
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        # ساخت جدول در صورت عدم وجود
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS parts (
+                id SERIAL PRIMARY KEY,
+                part_number_current VARCHAR(255) UNIQUE NOT NULL,
+                part_name VARCHAR(255) NOT NULL,
+                category VARCHAR(255),
+                region VARCHAR(255),
+                fingerprint TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        conn.commit()
+        cur.close()
+        conn.close()
+        print("✅ Database initialized successfully (PostgreSQL)")
+    except Exception as e:
+        print(f"❌ Database initialization error: {e}")
+
+@app.on_event("startup")
+def startup_event():
+    init_db()
 
 # --- مدل‌های داده ---
 class PartOut(BaseModel):
@@ -65,11 +98,6 @@ class PartOut(BaseModel):
     category: str | None = None
     region: str | None = None
     fingerprint: str | None = None
-
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
 
 # --- Endpoints ---
 @app.get("/", response_class=HTMLResponse)
@@ -84,18 +112,24 @@ async def serve_ui():
 @app.get("/parts", response_model=list[PartOut])
 def list_parts():
     conn = get_db()
-    rows = conn.execute("SELECT id, part_number_current, part_name, category, region, fingerprint FROM parts").fetchall()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute("SELECT id, part_number_current, part_name, category, region, fingerprint FROM parts")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
-    return [dict(r) for r in rows]
+    return rows
 
 @app.get("/parts/{part_number}", response_model=PartOut)
 def get_part(part_number: str):
     conn = get_db()
-    row = conn.execute("SELECT id, part_number_current, part_name, category, region, fingerprint FROM parts WHERE part_number_current = ?", (part_number,)).fetchone()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute("SELECT id, part_number_current, part_name, category, region, fingerprint FROM parts WHERE part_number_current = %s", (part_number,))
+    row = cur.fetchone()
+    cur.close()
     conn.close()
     if row is None:
         raise HTTPException(status_code=404, detail="Part not found")
-    return dict(row)
+    return row
 
 @app.post("/register")
 async def register_part(
@@ -111,27 +145,26 @@ async def register_part(
         fingerprint_json = json.dumps(embedding)
 
         conn = get_db()
-        try:
-            conn.execute(
-                """
-                INSERT INTO parts (part_number_current, part_name, category, region, fingerprint) 
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(part_number_current) DO UPDATE SET 
-                    fingerprint=excluded.fingerprint,
-                    part_name=excluded.part_name,
-                    category=excluded.category,
-                    region=excluded.region
-                """,
-                (part_number, part_name, category, region, fingerprint_json)
-            )
-            conn.commit()
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-        finally:
-            conn.close()
-            
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO parts (part_number_current, part_name, category, region, fingerprint) 
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (part_number_current) DO UPDATE SET 
+                fingerprint = EXCLUDED.fingerprint,
+                part_name = EXCLUDED.part_name,
+                category = EXCLUDED.category,
+                region = EXCLUDED.region
+            """,
+            (part_number, part_name, category, region, fingerprint_json)
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+        
         return {"status": "success", "message": "Part registered/updated successfully!"}
     except Exception as e:
+        print(f"Register Error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/extract-text")
@@ -152,7 +185,10 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
         new_embedding = get_embedding(contents)
 
         conn = get_db()
-        row = conn.execute("SELECT fingerprint, part_name FROM parts WHERE part_number_current = ?", (part_number,)).fetchone()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute("SELECT fingerprint, part_name FROM parts WHERE part_number_current = %s", (part_number,))
+        row = cur.fetchone()
+        cur.close()
         conn.close()
 
         if not row:
@@ -164,7 +200,6 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
 
         original_embedding = json.loads(original_fingerprint_json)
         similarity = cosine_similarity(new_embedding, original_embedding)
-        
         is_authentic = similarity >= 0.80 
 
         return {
@@ -176,28 +211,25 @@ async def verify_part(part_number: str, file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error: {str(e)}")
 
-# 🔥 Endpoint جدید: تشخیص و بررسی خودکار با یک کلیک 🔥
 @app.post("/auto-verify")
 async def auto_verify(file: UploadFile = File(...)):
     try:
         contents = await file.read()
-        
-        # 1. خواندن متن با OCR
         image = Image.open(io.BytesIO(contents))
         extracted_text = pytesseract.image_to_string(image, lang='eng')
         
-        # 2. پیدا کردن شماره قطعه با Regex
         match = re.search(r'[A-Z0-9-]{5,}', extracted_text.upper())
         if not match:
             raise HTTPException(status_code=400, detail="Could not detect a valid part number in the image.")
         
         part_number = match.group(0)
-        
-        # 3. بررسی اصالت با AI (DINOv2)
         new_embedding = get_embedding(contents)
         
         conn = get_db()
-        row = conn.execute("SELECT fingerprint, part_name FROM parts WHERE part_number_current = ?", (part_number,)).fetchone()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute("SELECT fingerprint, part_name FROM parts WHERE part_number_current = %s", (part_number,))
+        row = cur.fetchone()
+        cur.close()
         conn.close()
 
         if not row:
